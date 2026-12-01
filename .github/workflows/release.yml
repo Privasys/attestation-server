@@ -1,0 +1,46 @@
+# Builds the attestation server from a version tag and publishes the binary,
+# with its SHA-256, as a GitHub release. Production runs only a binary built
+# here: the deploy copies the release asset to the server and checks its
+# digest against the one this run printed and published.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.10'
+          cache: false
+
+      - name: Test
+        run: go test -count=1 ./...
+
+      - name: Build
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          go build -trimpath -ldflags="-s -w -buildid=" -o dist/attestation-server ./src/
+          cd dist
+          sha256sum attestation-server | tee attestation-server.sha256
+          echo "### attestation-server ${GITHUB_REF_NAME}" >> "$GITHUB_STEP_SUMMARY"
+          echo "sha256 \`$(cut -d' ' -f1 attestation-server.sha256)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish
+        uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            dist/attestation-server
+            dist/attestation-server.sha256
+          generate_release_notes: true
