@@ -39,7 +39,11 @@ func verifySEVSNP(w http.ResponseWriter, data []byte, req *VerifyRequest, start 
 	}
 
 	// Verify the report signature and certificate chain.
-	if err := verifySEVSNPSignature(data); err != nil {
+	err = verifySEVSNPSignature(data)
+	if err == nil {
+		err = checkSNPNotDebug(report)
+	}
+	if err != nil {
 		verifyFailTotal.Add(1)
 		recordVerifyDuration(time.Since(start))
 		sendJSON(w, 200, VerifyResponse{

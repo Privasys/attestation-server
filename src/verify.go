@@ -332,7 +332,11 @@ func verifyTDX(w http.ResponseWriter, quoteRaw []byte, req *VerifyRequest, start
 	// Verify the quote signature and certificate chain.
 	// Options{} uses default verification (signature + cert chain only,
 	// no collateral/TCB check — add TdxOptions for stricter checks).
-	if err := tdxCheck.TdxQuote(quote, &tdxCheck.Options{}); err != nil {
+	err = tdxCheck.TdxQuote(quote, &tdxCheck.Options{})
+	if err == nil {
+		err = checkTDXNotDebug(quote)
+	}
+	if err != nil {
 		verifyFailTotal.Add(1)
 		recordVerifyDuration(time.Since(start))
 		sendJSON(w, 200, VerifyResponse{
@@ -509,7 +513,11 @@ func verifyTDXGPU(w http.ResponseWriter, tdxQuoteRaw []byte, req *VerifyRequest,
 		return
 	}
 
-	if err := tdxCheck.TdxQuote(quote, &tdxCheck.Options{}); err != nil {
+	err = tdxCheck.TdxQuote(quote, &tdxCheck.Options{})
+	if err == nil {
+		err = checkTDXNotDebug(quote)
+	}
+	if err != nil {
 		verifyFailTotal.Add(1)
 		recordVerifyDuration(time.Since(start))
 		sendJSON(w, 200, VerifyResponse{
