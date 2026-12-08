@@ -1,6 +1,6 @@
 module github.com/privasys/attestation-server
 
-go 1.22
+go 1.26.0
 
 require (
 	github.com/google/go-sev-guest v0.14.1
