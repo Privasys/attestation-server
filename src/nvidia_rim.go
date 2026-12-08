@@ -41,7 +41,7 @@ type goldenTable struct {
 }
 
 // goldenTables is the registry of pinned golden sets, looked up by driver+VBIOS.
-var goldenTables = []*goldenTable{&goldenGH100, &goldenGH100vbiosD9}
+var goldenTables = []*goldenTable{&goldenGH100, &goldenGH100vbiosD9, &goldenGH100vbiosAFdrv59591}
 
 // SPDM GET_MEASUREMENTS request length prepended to the NVML attestation report.
 const spdmRequestLen = 37
@@ -128,7 +128,10 @@ func parseGPUReportMeasurements(report []byte) (*parsedGPUReport, error) {
 	if opaqueStart+opaqueLen > len(resp) {
 		return nil, fmt.Errorf("opaque data overruns response")
 	}
-	fields := parseOpaqueData(resp[opaqueStart : opaqueStart+opaqueLen])
+	fields, err := parseOpaqueData(resp[opaqueStart : opaqueStart+opaqueLen])
+	if err != nil {
+		return nil, fmt.Errorf("opaque data: %w", err)
+	}
 
 	out := &parsedGPUReport{runtime: runtime, nvdec0Status: -1}
 	if v, ok := fields[opaqueDriverVersion]; ok {
@@ -143,22 +146,61 @@ func parseGPUReportMeasurements(report []byte) (*parsedGPUReport, error) {
 	return out, nil
 }
 
-// parseOpaqueData parses the SPDM opaque data TLV stream: repeated
-// [DataType u16-LE][DataSize u16-LE][Data]. Returns a map of type id -> bytes.
-func parseOpaqueData(data []byte) map[int][]byte {
+// The opaque data comes in two formats, told apart by a magic (NVIDIA
+// attestation SDK 2026.10.02, spdm_opaque_data_parser.cpp):
+//
+//   - legacy (drivers before CUDA 13.5, e.g. 595.71.05 and 595.91.07): from
+//     byte 0, repeated [DataType u16-LE][DataSize u16-LE][Data];
+//   - NVDAOD (595.112.13 on): a 12-byte header, "NVDAOD", profile u16-LE at 6
+//     (must be 0), major at 8, minor at 9, then repeated [DataType u16-LE]
+//     [ValueType u16-LE][DataSize u16-LE][Data].
+//
+// The field ids (driver 3, VBIOS 6, NVDEC0 11) are the same in both.
+var opaqueMagic = []byte("NVDAOD")
+
+const (
+	opaqueHeaderSize   = 12
+	opaqueProfileOff   = 6
+	opaqueMajorOff     = 8
+	opaqueProfile      = 0
+	opaqueMaxMajorVers = 2 // the SDK's MAX_OPAQUE_DATA_VERSION
+)
+
+// parseOpaqueData parses the SPDM opaque data of either format into a map of
+// type id -> bytes. A truncated entry, trailing bytes, an unknown profile or a
+// newer major version are errors: the golden match then fails closed instead
+// of reading fields from bytes it misframed.
+func parseOpaqueData(data []byte) (map[int][]byte, error) {
+	start, hasValueType := 0, false
+	if len(data) >= opaqueHeaderSize && string(data[:len(opaqueMagic)]) == string(opaqueMagic) {
+		if p := binary.LittleEndian.Uint16(data[opaqueProfileOff:]); p != opaqueProfile {
+			return nil, fmt.Errorf("unsupported opaque data profile %d", p)
+		}
+		if m := data[opaqueMajorOff]; m > opaqueMaxMajorVers {
+			return nil, fmt.Errorf("opaque data version %d is newer than %d", m, opaqueMaxMajorVers)
+		}
+		start, hasValueType = opaqueHeaderSize, true
+	}
+	entryHeader := 4
+	if hasValueType {
+		entryHeader = 6
+	}
 	fields := make(map[int][]byte)
-	i := 0
-	for i+4 <= len(data) {
+	i := start
+	for i < len(data) {
+		if i+entryHeader > len(data) {
+			return nil, fmt.Errorf("truncated opaque entry header at %d", i)
+		}
 		dtype := int(binary.LittleEndian.Uint16(data[i : i+2]))
-		dsize := int(binary.LittleEndian.Uint16(data[i+2 : i+4]))
-		i += 4
+		dsize := int(binary.LittleEndian.Uint16(data[i+entryHeader-2 : i+entryHeader]))
+		i += entryHeader
 		if i+dsize > len(data) {
-			break
+			return nil, fmt.Errorf("opaque entry %d overruns the data", dtype)
 		}
 		fields[dtype] = data[i : i+dsize]
 		i += dsize
 	}
-	return fields
+	return fields, nil
 }
 
 // cString returns the bytes up to the first NUL as a string.

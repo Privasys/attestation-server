@@ -69,12 +69,29 @@ def format_vbios_version(version: bytes) -> str:
 
 
 def parse_opaque(data: bytes) -> dict:
-    fields, i = {}, 0
+    # Two formats (NVIDIA attestation SDK 2026.10.02): legacy entries
+    # [type u16][size u16][data] from byte 0, or, from driver 595.112.13 on, a
+    # 12-byte "NVDAOD" header (profile u16 at 6, must be 0; major at 8) and
+    # entries [type u16][value type u16][size u16][data]. Same field ids.
+    # Mirrors src/nvidia_rim.go parseOpaqueData.
+    start, head = 0, 4
+    if len(data) >= 12 and data[:6] == b"NVDAOD":
+        if le(data[6:8]) != 0:
+            sys.exit(f"unsupported opaque data profile {le(data[6:8])}")
+        if data[8] > 2:
+            sys.exit(f"opaque data version {data[8]} is newer than 2")
+        start, head = 12, 6
+    fields, i = {}, start
     while i < len(data):
-        dtype = le(data[i:i + 2]); i += 2
-        dsize = le(data[i:i + 2]); i += 2
-        val = data[i:i + dsize]; i += dsize
-        fields[OPAQUE.get(dtype, dtype)] = val
+        if i + head > len(data):
+            sys.exit(f"truncated opaque entry header at {i}")
+        dtype = le(data[i:i + 2])
+        dsize = le(data[i + head - 2:i + head])
+        i += head
+        if i + dsize > len(data):
+            sys.exit(f"opaque entry {dtype} overruns the data")
+        fields[OPAQUE.get(dtype, dtype)] = data[i:i + dsize]
+        i += dsize
     return fields
 
 
