@@ -149,6 +149,11 @@ Edit `/etc/caddy/Caddyfile`:
 
 ```caddyfile
 as.privasys.org {
+    # TLS 1.3 only.
+    tls {
+        protocols tls1.3
+    }
+
     reverse_proxy /* localhost:8080
 
     log {

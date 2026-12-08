@@ -151,6 +151,11 @@ Edit `/etc/caddy/Caddyfile` (replace the domain with your own):
 
 ```caddyfile
 attestation.example.com {
+    # TLS 1.3 only.
+    tls {
+        protocols tls1.3
+    }
+
     reverse_proxy /* localhost:8080
 
     log {
