@@ -77,6 +77,7 @@ func TestParseOpaqueData_Refusals(t *testing.T) {
 		"nvdaod short entry": append(nvdaodHeader(opaqueProfile, 2, 0), 3, 0, 1),
 		"legacy overrun":     legacyEntry(opaqueDriverVersion, testDriver)[:6],
 		"legacy trailing":    append(legacyEntry(opaqueDriverVersion, testDriver), 0x03),
+		"duplicate id":       append(legacyEntry(opaqueVBIOSVersion, testVBIOS), legacyEntry(opaqueVBIOSVersion, testVBIOS)...),
 	}
 	for name, data := range cases {
 		if _, err := parseOpaqueData(data); err == nil {

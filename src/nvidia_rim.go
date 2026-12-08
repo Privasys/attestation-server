@@ -197,6 +197,9 @@ func parseOpaqueData(data []byte) (map[int][]byte, error) {
 		if i+dsize > len(data) {
 			return nil, fmt.Errorf("opaque entry %d overruns the data", dtype)
 		}
+		if _, dup := fields[dtype]; dup {
+			return nil, fmt.Errorf("opaque entry %d appears twice", dtype)
+		}
 		fields[dtype] = data[i : i+dsize]
 		i += dsize
 	}

@@ -90,6 +90,8 @@ def parse_opaque(data: bytes) -> dict:
         i += head
         if i + dsize > len(data):
             sys.exit(f"opaque entry {dtype} overruns the data")
+        if OPAQUE.get(dtype, dtype) in fields:
+            sys.exit(f"opaque entry {dtype} appears twice")
         fields[OPAQUE.get(dtype, dtype)] = data[i:i + dsize]
         i += dsize
     return fields
